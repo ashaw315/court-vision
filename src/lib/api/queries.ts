@@ -443,34 +443,35 @@ export async function getLineups(
 ): Promise<LineupSummary[]> {
   const db = getDb();
 
-  const labelsPromise = getRosterLabels(scope);
-  const rows = await db
-    .select({
-      groupId: lineups.groupId,
-      personIds: lineups.personIds,
-      minutes: lineups.minutes,
-      displayNames: lineups.displayNames,
-      shotCount: sql<number>`(
-        SELECT count(*)::int FROM shot_events s
-        WHERE s.season = ${lineups.season} AND s.team_id = ${lineups.teamId}
-          AND s.interval_id IN (
-            SELECT interval_id FROM lineup_intervals i
-            WHERE i.season = ${lineups.season} AND i.team_id = ${lineups.teamId}
-              AND i.on_court = ${lineups.personIds}
-          )
-      )`,
-    })
-    .from(lineups)
-    .where(
-      and(
-        eq(lineups.season, scope.season),
-        eq(lineups.teamId, scope.teamId),
-        sql`${lineups.minutes} >= ${minMinutes}`,
-      ),
-    )
-    .orderBy(sql`${lineups.minutes} DESC`);
+  const [labels, rows] = await Promise.all([
+    getRosterLabels(scope),
+    db
+      .select({
+        groupId: lineups.groupId,
+        personIds: lineups.personIds,
+        minutes: lineups.minutes,
+        displayNames: lineups.displayNames,
+        shotCount: sql<number>`(
+          SELECT count(*)::int FROM shot_events s
+          WHERE s.season = ${lineups.season} AND s.team_id = ${lineups.teamId}
+            AND s.interval_id IN (
+              SELECT interval_id FROM lineup_intervals i
+              WHERE i.season = ${lineups.season} AND i.team_id = ${lineups.teamId}
+                AND i.on_court = ${lineups.personIds}
+            )
+        )`,
+      })
+      .from(lineups)
+      .where(
+        and(
+          eq(lineups.season, scope.season),
+          eq(lineups.teamId, scope.teamId),
+          sql`${lineups.minutes} >= ${minMinutes}`,
+        ),
+      )
+      .orderBy(sql`${lineups.minutes} DESC`),
+  ]);
 
-  const labels = await labelsPromise;
   return rows.map((row) => ({
     groupId: row.groupId,
     personIds: row.personIds as [number, number, number, number, number],
@@ -484,28 +485,29 @@ export async function getLineups(
 /** The player picker: one team-season's players, with a shot count for ordering/sizing. */
 export async function getPlayers(scope: TeamScope) {
   const db = getDb();
-  const labelsPromise = getRosterLabels(scope);
-  const rows = await db
-    .select({
-      personId: players.personId,
-      displayName: players.displayName,
-      shotCount: sql<number>`(
-        SELECT count(*)::int FROM shot_events s
-        WHERE s.shooter_id = ${players.personId}
-          AND s.season = ${scope.season} AND s.team_id = ${scope.teamId}
-      )`,
-    })
-    .from(players)
-    .innerJoin(playerTeamSeasons, eq(playerTeamSeasons.personId, players.personId))
-    .where(
-      and(
-        eq(playerTeamSeasons.season, scope.season),
-        eq(playerTeamSeasons.teamId, scope.teamId),
-      ),
-    )
-    .orderBy(sql`3 DESC`);
+  const [labels, rows] = await Promise.all([
+    getRosterLabels(scope),
+    db
+      .select({
+        personId: players.personId,
+        displayName: players.displayName,
+        shotCount: sql<number>`(
+          SELECT count(*)::int FROM shot_events s
+          WHERE s.shooter_id = ${players.personId}
+            AND s.season = ${scope.season} AND s.team_id = ${scope.teamId}
+        )`,
+      })
+      .from(players)
+      .innerJoin(playerTeamSeasons, eq(playerTeamSeasons.personId, players.personId))
+      .where(
+        and(
+          eq(playerTeamSeasons.season, scope.season),
+          eq(playerTeamSeasons.teamId, scope.teamId),
+        ),
+      )
+      .orderBy(sql`3 DESC`),
+  ]);
 
-  const labels = await labelsPromise;
   return rows.map((row) => ({
     personId: row.personId,
     displayName: labelOf(labels, row.personId, row.displayName),
