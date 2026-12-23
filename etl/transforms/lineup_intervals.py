@@ -230,7 +230,7 @@ def _build_period(
 
         for sub_action in group:
             on_court = _apply_sub(
-                on_court, sub_action, roster, game_id, period, warnings
+                on_court, sub_action, roster, game_id, period, warnings, participation
             )
             if on_court is None:
                 # Unresolvable from here on. Emit nothing further for this period.
@@ -281,6 +281,9 @@ def _seed_opening_five(
             continue
         incoming_surname, _outgoing = parsed
         candidates = roster.candidates(incoming_surname)
+        if len(candidates) > 1:
+            # Finding #14: a player who did not play this period cannot have entered it.
+            candidates = [c for c in candidates if c in participation]
         incoming_id = candidates[0] if len(candidates) == 1 else None
         outgoing_id = sub_action.get("personId") or None
 
@@ -391,6 +394,7 @@ def _apply_sub(
     game_id: str,
     period: int,
     warnings: list[str],
+    participation: dict[int, int] | None = None,
 ) -> set[int] | None:
     """Advance the on-court five by one substitution.
 
@@ -418,6 +422,22 @@ def _apply_sub(
     outgoing_id = sub_action.get("personId") or None
 
     candidates = roster.candidates(incoming_surname)
+    if len(candidates) > 1:
+        # Finding #14: "J. Williams" can fit two teammates. Two facts may settle it and
+        # nothing else may: the player coming in played in this period, and is not
+        # already on the floor. If exactly one candidate passes both, it is them.
+        eliminated = [
+            c for c in candidates
+            if c not in on_court and (participation is None or c in participation)
+        ]
+        if len(eliminated) == 1:
+            warnings.append(
+                f"game {game_id} period {period} event {sub_action.get('actionNumber')}: "
+                f"same-name substitute {incoming_surname!r} matched {len(candidates)} "
+                f"players; resolved to {eliminated[0]} by elimination (the only one who "
+                f"played this period and was off the floor)"
+            )
+            candidates = eliminated
     if len(candidates) != 1:
         reason = "ambiguous" if candidates else "unknown"
         warnings.append(

@@ -116,6 +116,22 @@ Worth stating plainly: **the same-surname never-guess path still has no real-dat
 coverage.** No Nets roster this season carried two players sharing a surname, so that
 guard remains synthetic-tested only.
 
+### Finding #14: same-surname teammates carry a first-name prefix (league run)
+
+The first league-wide 2025-26 run kept only 18-42 of 82 games for OKC, LAL, MIL, DEN,
+WAS and POR. Every exclusion traced to substitutions reported as **unknown**, not
+ambiguous: when teammates share a surname the play-by-play writes `L. James`,
+`Jal. Williams`, `G. Antetokounmpo`, `S. Jones`, and the parser only knew bare surnames.
+POR's `Hansen` is a name the boxscore stores in the other order.
+
+`Roster` now also takes boxscore first names and matches a prefix against them, plus
+the reversed-order case when no surname matches. A prefix that still fits two players
+(OKC's `J. Williams`, for Jalen and Jaylin) is settled only by facts: a substitute must
+have played the period and be off the floor; an assister must be on the floor and not
+the shooter. Anything still ambiguous is refused as before. Regression tests:
+`etl/tests/test_name_variants.py`. Reprocess existing downloads with `--force`; no new
+requests are needed.
+
 ```
 .venv/bin/python etl/run_game.py [GAME_ID]   # default 0022500610 (BKN vs PHX)
 ```

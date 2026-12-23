@@ -56,6 +56,22 @@ def build_shot_events(
         made = action.get("shotResult") == "Made"
         shooter_id = action["personId"]
 
+        # Join to the lineup that was on court for this shot (finding #3).
+        interval_id = None
+        containing = None
+        if intervals is not None:
+            containing = interval_for_event(
+                intervals, action["period"], action["clock"]
+            )
+            if containing is None:
+                warnings.append(
+                    f"game {game_id} event {action.get('actionNumber')}: no lineup "
+                    f"interval contains period {action['period']} {action['clock']} — "
+                    f"emitting intervalId=None (unattributable, not misattributed)"
+                )
+            else:
+                interval_id = containing["intervalId"]
+
         # A missed shot is never assisted, so the tag is only consulted on makes.
         assisted = False
         assister_id = None
@@ -65,7 +81,14 @@ def build_shot_events(
                 # The tag's presence is what makes this an assisted basket. Whether we
                 # can NAME the assister is a separate question — see the split.
                 assisted = True
-                assister_id, warning = resolve_assister(surname, roster)
+                # The lineup lets a same-name assister be settled by who was on the
+                # floor (finding #14); it never overrides a unique name match.
+                assister_id, warning = resolve_assister(
+                    surname,
+                    roster,
+                    on_court=containing["onCourt"] if containing else None,
+                    shooter_id=shooter_id,
+                )
                 if warning:
                     warnings.append(
                         f"game {game_id} event {action.get('actionNumber')}: {warning}"
@@ -83,21 +106,6 @@ def build_shot_events(
                     )
                     assisted = False
                     assister_id = None
-
-        # Join to the lineup that was on court for this shot (finding #3).
-        interval_id = None
-        if intervals is not None:
-            containing = interval_for_event(
-                intervals, action["period"], action["clock"]
-            )
-            if containing is None:
-                warnings.append(
-                    f"game {game_id} event {action.get('actionNumber')}: no lineup "
-                    f"interval contains period {action['period']} {action['clock']} — "
-                    f"emitting intervalId=None (unattributable, not misattributed)"
-                )
-            else:
-                interval_id = containing["intervalId"]
 
         events.append(
             {
