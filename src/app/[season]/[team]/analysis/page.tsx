@@ -7,6 +7,7 @@ import {
   auditChecks, expectedPerShot, fmt, pct, pointsPerShot, signed,
 } from '@/components/analysis/format';
 import { Section, Shell, Table } from '@/components/analysis/Shell';
+import { AUDIT_ANCHOR } from '@/lib/nav/routes';
 import { getDefense, getTimeline, getTrend, getValue } from '@/lib/api/analysis';
 import { parseSeason } from '@/lib/api/params';
 import { getAudit, getSeasonScope } from '@/lib/api/queries';
@@ -155,13 +156,21 @@ export default async function AnalysisPage({
       </Section>
 
       <Section
+        id={AUDIT_ANCHOR}
         title="Data audit"
         note={`Loaded ${seasonScope.lastLoadedAt ? seasonScope.lastLoadedAt.slice(0, 10) : 'at an unrecorded date'}. A game is left out of every figure on these pages when this team's side fails a validation check; the list below is the complete set of exclusions.`}
       >
         {audit.length === 0 ? (
           <p style={{ fontSize: 12 }}>No games excluded.</p>
         ) : (
-          <Table head={['Game', 'Failed check']} rows={audit.map((a) => [a.gameId, auditChecks(a.reasons)])} />
+          <Table
+            head={['Date', 'Opponent', 'Failed check']}
+            rows={audit.map((a) => [
+              a.playedOn ?? a.gameId,
+              a.opponentId === null ? '—' : `${a.home ? 'vs' : '@'} ${nameOf(a.opponentId)}`,
+              auditChecks(a.reasons),
+            ])}
+          />
         )}
       </Section>
 

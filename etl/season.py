@@ -96,6 +96,7 @@ def aggregate_season(
     shot_events: list[dict[str, Any]] = []
     intervals: list[dict[str, Any]] = []
     players: dict[int, str] = {}
+    first_names: dict[int, str] = {}
 
     for game in games:
         shot_events.extend(game["shotEvents"])
@@ -104,6 +105,8 @@ def aggregate_season(
             # First spelling wins; identity is personId, so a later variant changes
             # nothing that matters.
             players.setdefault(player["personId"], player["displayName"])
+            if player.get("firstName"):
+                first_names.setdefault(player["personId"], player["firstName"])
 
     # Edges are re-derived over the WHOLE season, not concatenated from per-game lists —
     # otherwise the same ordered pair would appear once per game, which is not the
@@ -125,7 +128,9 @@ def aggregate_season(
         "lineupIntervals": intervals,
         "lineups": lineups,
         "players": [
+            # firstName only when known: it is what tells same-surname teammates apart.
             {"personId": pid, "displayName": name}
+            | ({"firstName": first_names[pid]} if pid in first_names else {})
             for pid, name in sorted(players.items())
         ],
         "assistedSplit": split,

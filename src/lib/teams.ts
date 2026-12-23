@@ -26,7 +26,7 @@ export const TEAMS: readonly Team[] = [
   { teamId: 1610612742, abbreviation: 'DAL', city: 'Dallas', name: 'Mavericks', conference: 'West', division: 'Southwest' },
   { teamId: 1610612743, abbreviation: 'DEN', city: 'Denver', name: 'Nuggets', conference: 'West', division: 'Northwest' },
   { teamId: 1610612765, abbreviation: 'DET', city: 'Detroit', name: 'Pistons', conference: 'East', division: 'Central' },
-  { teamId: 1610612744, abbreviation: 'GSW', city: 'San Francisco', name: 'Warriors', conference: 'West', division: 'Pacific' },
+  { teamId: 1610612744, abbreviation: 'GSW', city: 'Golden State', name: 'Warriors', conference: 'West', division: 'Pacific' },
   { teamId: 1610612745, abbreviation: 'HOU', city: 'Houston', name: 'Rockets', conference: 'West', division: 'Southwest' },
   { teamId: 1610612754, abbreviation: 'IND', city: 'Indiana', name: 'Pacers', conference: 'East', division: 'Central' },
   { teamId: 1610612746, abbreviation: 'LAC', city: 'Los Angeles', name: 'Clippers', conference: 'West', division: 'Pacific' },

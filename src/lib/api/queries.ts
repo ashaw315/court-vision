@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { getDb } from '@/db/client';
 import {
   assistEdges,
+  games,
   lineups,
   playerTeamSeasons,
   players,
@@ -16,6 +17,7 @@ import type {
   ShotEvent,
 } from '@/lib/contracts';
 import { seasonScope, type SeasonScope } from '@/lib/data/scope';
+import { labelOf, rosterLabels } from '@/lib/names';
 import { teamById, teamLabel } from '@/lib/teams';
 
 /**
@@ -107,15 +109,49 @@ function toEdge({ assisterId, shooterId, count, points, made2, made3 }: EdgeRow)
   return { assisterId, shooterId, count, points, made2, made3 };
 }
 
-/** Every player referenced by these shots or edges, fetched in ONE query (no N+1). */
-async function fetchPlayers(personIds: Set<number>) {
-  if (personIds.size === 0) return [];
+/**
+ * personId -> on-screen label for one team-season's roster.
+ *
+ * Labels are computed against the WHOLE roster, not just the players a view references:
+ * whether "James" needs a first initial depends on whether a teammate is also a James,
+ * even when that teammate is not in the current lineup or shot set.
+ */
+export async function getRosterLabels(scope: TeamScope): Promise<Map<number, string>> {
   const db = getDb();
   const rows = await db
-    .select({ personId: players.personId, displayName: players.displayName })
+    .select({
+      personId: players.personId,
+      displayName: players.displayName,
+      firstName: players.firstName,
+    })
     .from(players)
-    .where(inArray(players.personId, [...personIds]));
-  return rows.sort((a, b) => a.personId - b.personId);
+    .innerJoin(playerTeamSeasons, eq(playerTeamSeasons.personId, players.personId))
+    .where(
+      and(
+        eq(playerTeamSeasons.season, scope.season),
+        eq(playerTeamSeasons.teamId, scope.teamId),
+      ),
+    );
+  return rosterLabels(rows);
+}
+
+/** Every player referenced by these shots or edges, fetched in ONE query (no N+1). */
+async function fetchPlayers(personIds: Set<number>, scope: TeamScope) {
+  if (personIds.size === 0) return [];
+  const db = getDb();
+  const [rows, labels] = await Promise.all([
+    db
+      .select({ personId: players.personId, displayName: players.displayName })
+      .from(players)
+      .where(inArray(players.personId, [...personIds])),
+    getRosterLabels(scope),
+  ]);
+  return rows
+    .map((row) => ({
+      personId: row.personId,
+      displayName: labelOf(labels, row.personId, row.displayName),
+    }))
+    .sort((a, b) => a.personId - b.personId);
 }
 
 function referencedPlayers(
@@ -152,7 +188,9 @@ export async function playerExists(
       ),
     )
     .limit(1);
-  return rows.length ? rows[0].displayName : null;
+  if (!rows.length) return null;
+  const labels = await getRosterLabels(scope);
+  return labelOf(labels, personId, rows[0].displayName);
 }
 
 /**
@@ -193,7 +231,7 @@ export async function getPlayerGrain(
 
   const shots = shotRows.map(toShotEvent);
   const edges = edgeRows.map(toEdge);
-  const playerRefs = await fetchPlayers(referencedPlayers(shots, edges));
+  const playerRefs = await fetchPlayers(referencedPlayers(shots, edges), scope);
 
   return {
     scope: { grain: 'player', id: personId, label: displayName },
@@ -281,13 +319,19 @@ export async function getLineupGrain(
 
   const shots = shotRows.map(toShotEvent);
   const edges = deriveEdges(shots);
-  const playerRefs = await fetchPlayers(referencedPlayers(shots, edges));
+  const lineupScope = { season: lineup.season, teamId: lineup.teamId };
+  const [playerRefs, labels] = await Promise.all([
+    fetchPlayers(referencedPlayers(shots, edges), lineupScope),
+    getRosterLabels(lineupScope),
+  ]);
 
   return {
     scope: {
       grain: 'lineup',
       id: lineup.groupId,
-      label: lineup.displayNames.join(' · '),
+      label: lineup.personIds
+        .map((id, index) => labelOf(labels, id, lineup.displayNames[index] ?? String(id)))
+        .join(' · '),
     },
     edges,
     shots,
@@ -340,7 +384,7 @@ export async function getTeamGrain(scope: TeamScope): Promise<GrainResponse> {
   const db = getDb();
   const team = teamById(scope.teamId);
 
-  const [shotRows, edgeRows, playerRows] = await Promise.all([
+  const [shotRows, edgeRows, playerRows, labels] = await Promise.all([
     db.select().from(shotEvents).where(shotScope(scope)),
     db
       .select()
@@ -356,6 +400,7 @@ export async function getTeamGrain(scope: TeamScope): Promise<GrainResponse> {
           eq(playerTeamSeasons.teamId, scope.teamId),
         ),
       ),
+    getRosterLabels(scope),
   ]);
 
   const shots = shotRows.map(toShotEvent);
@@ -370,7 +415,12 @@ export async function getTeamGrain(scope: TeamScope): Promise<GrainResponse> {
     edges,
     shots,
     split: computeSplit(shots),
-    players: playerRows.sort((a, b) => a.personId - b.personId),
+    players: playerRows
+      .map((row) => ({
+        personId: row.personId,
+        displayName: labelOf(labels, row.personId, row.displayName),
+      }))
+      .sort((a, b) => a.personId - b.personId),
     meta: {
       shotCount: shots.length,
       edgeCount: edges.length,
@@ -393,37 +443,41 @@ export async function getLineups(
 ): Promise<LineupSummary[]> {
   const db = getDb();
 
-  const rows = await db
-    .select({
-      groupId: lineups.groupId,
-      personIds: lineups.personIds,
-      minutes: lineups.minutes,
-      displayNames: lineups.displayNames,
-      shotCount: sql<number>`(
-        SELECT count(*)::int FROM shot_events s
-        WHERE s.season = ${lineups.season} AND s.team_id = ${lineups.teamId}
-          AND s.interval_id IN (
-            SELECT interval_id FROM lineup_intervals i
-            WHERE i.season = ${lineups.season} AND i.team_id = ${lineups.teamId}
-              AND i.on_court = ${lineups.personIds}
-          )
-      )`,
-    })
-    .from(lineups)
-    .where(
-      and(
-        eq(lineups.season, scope.season),
-        eq(lineups.teamId, scope.teamId),
-        sql`${lineups.minutes} >= ${minMinutes}`,
-      ),
-    )
-    .orderBy(sql`${lineups.minutes} DESC`);
+  const [labels, rows] = await Promise.all([
+    getRosterLabels(scope),
+    db
+      .select({
+        groupId: lineups.groupId,
+        personIds: lineups.personIds,
+        minutes: lineups.minutes,
+        displayNames: lineups.displayNames,
+        shotCount: sql<number>`(
+          SELECT count(*)::int FROM shot_events s
+          WHERE s.season = ${lineups.season} AND s.team_id = ${lineups.teamId}
+            AND s.interval_id IN (
+              SELECT interval_id FROM lineup_intervals i
+              WHERE i.season = ${lineups.season} AND i.team_id = ${lineups.teamId}
+                AND i.on_court = ${lineups.personIds}
+            )
+        )`,
+      })
+      .from(lineups)
+      .where(
+        and(
+          eq(lineups.season, scope.season),
+          eq(lineups.teamId, scope.teamId),
+          sql`${lineups.minutes} >= ${minMinutes}`,
+        ),
+      )
+      .orderBy(sql`${lineups.minutes} DESC`),
+  ]);
 
   return rows.map((row) => ({
     groupId: row.groupId,
     personIds: row.personIds as [number, number, number, number, number],
     minutes: row.minutes,
-    displayNames: row.displayNames,
+    displayNames: row.personIds.map((id, index) =>
+      labelOf(labels, id, row.displayNames[index] ?? String(id))),
     shotCount: Number(row.shotCount),
   }));
 }
@@ -431,29 +485,32 @@ export async function getLineups(
 /** The player picker: one team-season's players, with a shot count for ordering/sizing. */
 export async function getPlayers(scope: TeamScope) {
   const db = getDb();
-  const rows = await db
-    .select({
-      personId: players.personId,
-      displayName: players.displayName,
-      shotCount: sql<number>`(
-        SELECT count(*)::int FROM shot_events s
-        WHERE s.shooter_id = ${players.personId}
-          AND s.season = ${scope.season} AND s.team_id = ${scope.teamId}
-      )`,
-    })
-    .from(players)
-    .innerJoin(playerTeamSeasons, eq(playerTeamSeasons.personId, players.personId))
-    .where(
-      and(
-        eq(playerTeamSeasons.season, scope.season),
-        eq(playerTeamSeasons.teamId, scope.teamId),
-      ),
-    )
-    .orderBy(sql`3 DESC`);
+  const [labels, rows] = await Promise.all([
+    getRosterLabels(scope),
+    db
+      .select({
+        personId: players.personId,
+        displayName: players.displayName,
+        shotCount: sql<number>`(
+          SELECT count(*)::int FROM shot_events s
+          WHERE s.shooter_id = ${players.personId}
+            AND s.season = ${scope.season} AND s.team_id = ${scope.teamId}
+        )`,
+      })
+      .from(players)
+      .innerJoin(playerTeamSeasons, eq(playerTeamSeasons.personId, players.personId))
+      .where(
+        and(
+          eq(playerTeamSeasons.season, scope.season),
+          eq(playerTeamSeasons.teamId, scope.teamId),
+        ),
+      )
+      .orderBy(sql`3 DESC`),
+  ]);
 
   return rows.map((row) => ({
     personId: row.personId,
-    displayName: row.displayName,
+    displayName: labelOf(labels, row.personId, row.displayName),
     shotCount: Number(row.shotCount),
   }));
 }
@@ -503,6 +560,10 @@ export async function getTeamSeasons() {
 export interface AuditRow {
   gameId: string;
   reasons: string[];
+  /** The game's date and opponent, so a reader can find it without decoding the id. */
+  playedOn: string | null;
+  opponentId: number | null;
+  home: boolean | null;
 }
 
 /** The games a team-season excluded, with the check each one failed. */
@@ -515,10 +576,35 @@ export async function getAudit(scope: TeamScope): Promise<AuditRow[]> {
     .limit(1);
   const raw = rows[0]?.failures;
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((f): AuditRow[] => {
+  const failures = raw.flatMap((f): Array<{ gameId: string; reasons: string[] }> => {
     const item = f as { gameId?: unknown; reasons?: unknown };
     return typeof item.gameId === 'string' && Array.isArray(item.reasons)
       ? [{ gameId: item.gameId, reasons: item.reasons.map(String) }]
       : [];
   });
+  if (failures.length === 0) return [];
+
+  const gameRows = await db
+    .select({
+      gameId: games.gameId,
+      playedOn: games.playedOn,
+      homeTeamId: games.homeTeamId,
+      awayTeamId: games.awayTeamId,
+    })
+    .from(games)
+    .where(inArray(games.gameId, failures.map((f) => f.gameId)));
+  const byId = new Map(gameRows.map((g) => [g.gameId, g]));
+
+  return failures
+    .map((f) => {
+      const game = byId.get(f.gameId);
+      const home = game ? game.homeTeamId === scope.teamId : null;
+      return {
+        ...f,
+        playedOn: game?.playedOn ?? null,
+        opponentId: game ? (home ? game.awayTeamId : game.homeTeamId) : null,
+        home,
+      };
+    })
+    .sort((a, b) => (a.playedOn ?? '').localeCompare(b.playedOn ?? ''));
 }

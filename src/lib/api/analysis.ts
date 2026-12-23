@@ -19,7 +19,7 @@ import {
   type CellTally,
 } from '@/lib/model/expected-points';
 
-import type { TeamScope } from './queries';
+import { getRosterLabels, type TeamScope } from './queries';
 
 /**
  * Analysis queries: timeline, defence, matchups, trend, and the shot-value model.
@@ -381,7 +381,9 @@ export async function getValue(scope: TeamScope): Promise<ValueResponse> {
       .where(sql`${players.personId} IN (${sql.join([...ids].map((i) => sql`${i}`), sql`, `)})`);
     for (const r of rows) names.set(r.personId, r.displayName);
   }
-  const nameOf = (id: number) => names.get(id) ?? String(id);
+  // Same-surname teammates get distinct labels ("L. James" / "B. James").
+  const labels = await getRosterLabels(scope);
+  const nameOf = (id: number) => labels.get(id) ?? names.get(id) ?? String(id);
 
   return {
     season: scope.season,

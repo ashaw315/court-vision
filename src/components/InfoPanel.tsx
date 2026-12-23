@@ -4,6 +4,7 @@ import type { Grain } from '@/lib/contracts';
 import type { SeasonScope } from '@/lib/data/scope';
 import type { DensityNote } from '@/lib/network/density';
 import { color, font, type } from '@/lib/design/tokens';
+import { AnalysisPageLink } from '@/components/nav/SiteLinks';
 
 /**
  * The reading guide — orientation, term disambiguation, and methodology.
@@ -224,13 +225,15 @@ export function InfoPanel({
             {scope.excludedGames} {scope.excludedGames === 1 ? 'was' : 'were'} excluded because
             they failed a validation check — most often substitution timestamps that contradict
             each other in the source feed. Rather than guess which five players were on the
-            floor, those games were left out; the analysis page lists each one and its reason.
+            floor, those games were left out; <AnalysisPageLink /> lists each one and its reason.
           </Prose>
         )}
         <Prose>
           Assisters are recovered by parsing the play-by-play text, where the passer appears
-          only as a surname. Where a surname could mean two players, the assister is recorded
-          as unknown rather than guessed — no edge in this tool is an inferred one.
+          as a surname, or as an initial and surname when teammates share one (&ldquo;L.
+          James&rdquo;). Where a name still fits two players, the assist is credited only when
+          exactly one of them was on the floor for the shot; otherwise the assister is
+          recorded as unknown rather than guessed — no edge in this tool is a guess.
         </Prose>
         {/*
           What the plate DRAWS, per grain. This must never be a blanket statement: a lineup

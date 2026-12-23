@@ -310,3 +310,26 @@ class TestAggregateSeason:
         assert season["shotEvents"] == []
         assert season["honesty"]["shots"] == 0
         assert season["honesty"]["assistedPctPlausible"] is None
+
+
+class TestFirstNamesCarried:
+    """Finding #14 follow-up: first names reach the season file so the app can label
+    same-surname teammates apart."""
+
+    def _game(self, game_id, players):
+        return {
+            "gameId": game_id, "shotEvents": [], "lineupIntervals": [],
+            "players": players, "starters": [], "verification": {"checks": [], "problems": [], "counts": {}},
+        }
+
+    def test_first_name_kept_when_present(self):
+        season = aggregate_season([
+            self._game("g1", [{"personId": 1, "displayName": "James", "firstName": "LeBron"},
+                               {"personId": 2, "displayName": "James", "firstName": "Bronny"}]),
+        ])
+        assert {p["personId"]: p.get("firstName") for p in season["players"]} == {
+            1: "LeBron", 2: "Bronny"}
+
+    def test_missing_first_name_is_omitted_not_blank(self):
+        season = aggregate_season([self._game("g1", [{"personId": 1, "displayName": "A"}])])
+        assert season["players"] == [{"personId": 1, "displayName": "A"}]

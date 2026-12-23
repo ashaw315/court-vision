@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { neon } from '@neondatabase/serverless';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/neon-http';
 import { z } from 'zod';
 
@@ -160,8 +160,13 @@ async function main(): Promise<void> {
     await db.delete(gameTeamValidation).where(and(eq(gameTeamValidation.season, season), eq(gameTeamValidation.teamId, teamId)));
 
     // ---- shared rows: first writer wins ----
+    // Except a first name the row is missing: rows loaded before the ETL carried first
+    // names get them on the next load, so same-surname teammates can be labelled apart.
     await insertBatched(playerRows, (batch) =>
-      db.insert(players).values(batch).onConflictDoNothing());
+      db.insert(players).values(batch).onConflictDoUpdate({
+        target: players.personId,
+        set: { firstName: sql`coalesce(${players.firstName}, excluded.first_name)` },
+      }));
     await insertBatched(parsed.games, (batch) =>
       db.insert(games).values(batch).onConflictDoNothing());
 

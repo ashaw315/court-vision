@@ -17,6 +17,7 @@ import {
   type LineupSummary,
   type PlayersResponse as PlayersPayload,
 } from '@/lib/contracts';
+import { AnalysisLinkProvider, ViewLinks } from '@/components/nav/SiteLinks';
 import type { SeasonScope } from '@/lib/data/scope';
 import { color, font, type } from '@/lib/design/tokens';
 import { grainUrl, scopeQuery, unitForGrain } from '@/lib/nav/routes';
@@ -275,17 +276,21 @@ export function CourtVision({
         )}
 
         <StatusLine state={status} message={message} />
+
+        <ViewLinks season={season} team={team} />
       </nav>
 
-      <Instrument
-        data={plate}
-        scope={scope}
-        densityNote={densityNoteText(note)}
-        // Same note the header renders, so §III's capping copy tracks the plate exactly.
-        density={note}
-        // The unthinned payload: §D reports shares of this, not of the drawn subgraph.
-        fullScope={data}
-      />
+      <AnalysisLinkProvider href={`/${season}/${team.toLowerCase()}/analysis`}>
+        <Instrument
+          data={plate}
+          scope={scope}
+          densityNote={densityNoteText(note)}
+          // Same note the header renders, so §III's capping copy tracks the plate exactly.
+          density={note}
+          // The unthinned payload: §D reports shares of this, not of the drawn subgraph.
+          fullScope={data}
+        />
+      </AnalysisLinkProvider>
     </main>
   );
 }

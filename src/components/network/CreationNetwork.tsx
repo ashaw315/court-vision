@@ -16,6 +16,9 @@ import {
   type StrandBundle,
 } from '@/lib/network/model';
 import type { SeasonScope } from '@/lib/data/scope';
+import { MethodologyNote } from '@/components/nav/SiteLinks';
+import { useNarrow } from '@/lib/layout/useNarrow';
+import { placeLabels, type LabelAnchor } from '@/lib/network/labels';
 import { formatScope, methodologyFootnote } from '@/lib/data/scope';
 import {
   arcSequence,
@@ -67,32 +70,17 @@ const SUBJECT: Record<Grain, string> = {
   player: 'ONE PLAYER',
 };
 
-/** Node label placement: the design pushes labels away from the plate's centre column. */
-function labelAnchor(node: RoleNode): {
-  tx: number; ty: number; iy: number; anchor: 'start' | 'middle' | 'end';
-} {
-  const isCentreColumn = Math.abs(node.x - VIEW.width / 2) < 120;
-  if (isCentreColumn) {
-    // Centre nodes label above or below, whichever keeps clear of the strand bundles.
-    const above = node.y < VIEW.height / 2;
-    return above
-      ? { tx: node.x, ty: node.y - 50, iy: node.y - 63, anchor: 'middle' }
-      : { tx: node.x, ty: node.y + 52, iy: node.y + 39, anchor: 'middle' };
-  }
-  const toRight = node.x > VIEW.width / 2;
-  return toRight
-    ? { tx: node.x + 46, ty: node.y + 4, iy: node.y - 9, anchor: 'start' }
-    : { tx: node.x - 46, ty: node.y + 4, iy: node.y - 9, anchor: 'end' };
-}
-
 function NodeMark({
   node,
+  anchor,
   dimmed,
   fadeDelay,
   isFocal = false,
   nullSplitLabel = 'NO MADE BASKETS',
 }: {
   node: RoleNode;
+  /** Where the label goes — chosen plate-wide so labels avoid other nodes and labels. */
+  anchor: LabelAnchor;
   dimmed: boolean;
   /** ms delay for the land-in, or null to render settled. */
   fadeDelay: number | null;
@@ -106,7 +94,6 @@ function NodeMark({
   nullSplitLabel?: string;
 }) {
   const R = network.nodeRadius;
-  const anchor = labelAnchor(node);
   const clipId = `fill-${node.personId}`;
 
   // Fill height IS the assisted split: a node filled 80% reads 80% assisted, with the
@@ -418,6 +405,14 @@ export function CreationNetwork({
   animate = false,
 }: CreationNetworkProps) {
   const nodes = buildRoleNodes(data);
+  // Most-involved first, so they keep the design's preferred label spot.
+  const labelAnchors = placeLabels(
+    [...nodes]
+      .sort((a, b) => a.index.localeCompare(b.index))
+      .map((n) => ({ personId: n.personId, x: n.x, y: n.y, name: n.name.toUpperCase() })),
+    VIEW,
+    network.nodeRadius,
+  );
   const connections = buildConnections(data.edges);
   const { bundles, labels } = buildStrands(connections, nodes, {
     warm: color.rust,
@@ -437,6 +432,17 @@ export function CreationNetwork({
    * lets every grain fill exactly the room it actually has.
    */
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  /**
+   * Phones: the plate is drawn for a 1060-unit page, so at 390px its labels shrink to
+   * about 4px and the outermost names run past the screen edge. Narrow viewports get a
+   * label gutter on both sides of the viewBox and a readable minimum width inside a frame
+   * that scrolls sideways, instead of a figure squeezed to illegibility.
+   */
+  const narrow = useNarrow();
+  const viewBox = narrow
+    ? `${-NARROW_GUTTER} 0 ${VIEW.width + 2 * NARROW_GUTTER} ${VIEW.height}`
+    : `0 0 ${VIEW.width} ${VIEW.height}`;
 
   const syncTop = useCallback(() => {
     const el = svgRef.current;
@@ -624,13 +630,21 @@ export function CreationNetwork({
       </div>
 
       {/* ── the network ─────────────────────────────────────────────── */}
-      <div style={{ position: 'relative', marginTop: 4 }}>
+      <div
+        style={{
+          position: 'relative',
+          marginTop: 4,
+          overflowX: narrow ? 'auto' : undefined,
+          WebkitOverflowScrolling: 'touch',
+        }}
+      >
         <svg
           ref={svgRef}
-          viewBox={`0 0 ${VIEW.width} ${VIEW.height}`}
+          viewBox={viewBox}
           style={{
             display: 'block',
             width: '100%',
+            minWidth: narrow ? NARROW_MIN_WIDTH : undefined,
             height: 'auto',
             overflow: 'visible',
             /*
@@ -653,7 +667,9 @@ export function CreationNetwork({
               collapsed to 0px tall. Below the floor `height: auto` (about 226px at 390px
               wide) governs again; on a laptop the fold cap is far above it and unchanged.
             */
-            maxHeight: 'max(min(calc(100dvh - var(--cv-svg-top, 340px) - 18px), 760px), 320px)',
+            maxHeight: narrow
+              ? 'none'
+              : 'max(min(calc(100dvh - var(--cv-svg-top, 340px) - 18px), 760px), 320px)',
             margin: '0 auto',
           }}
           role="img"
@@ -805,6 +821,7 @@ export function CreationNetwork({
               <NodeMark
                 key={node.personId}
                 node={node}
+                anchor={labelAnchors.get(node.personId)!}
                 dimmed={isNodeDimmed(selection, node.personId)}
                 fadeDelay={playing ? nodeIndex.get(node.personId) ?? 0 : null}
                 isFocal={node.personId === focalId}
@@ -855,7 +872,7 @@ export function CreationNetwork({
             ...monoLabel(type.footer.size, type.footer.letterSpacing, color.muted),
           }}
         >
-          {methodologyFootnote(scope)}
+          <MethodologyNote text={methodologyFootnote(scope)!} />
         </div>
       )}
     </div>
@@ -863,6 +880,11 @@ export function CreationNetwork({
 }
 
 const plateWidth = network.viewBox.width * 1.36; // the design's 1440px page
+
+/** Room either side of the viewBox for edge labels on a phone, in viewBox units. */
+const NARROW_GUTTER = 110;
+/** The narrowest the network is drawn on a phone; wider than the screen, so it scrolls. */
+const NARROW_MIN_WIDTH = 720;
 
 function SectionMark({ children }: { children: React.ReactNode }) {
   return (
