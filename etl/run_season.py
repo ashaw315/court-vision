@@ -116,7 +116,12 @@ def _process_team(game_id, team_id, team, actions, boxscore, period_boxscores, p
         "assistEdges": edges,
         "lineupIntervals": [dict(iv) for iv in intervals],
         "players": [
-            {"personId": pid, "displayName": name}
+            {
+                "personId": pid,
+                "displayName": name,
+                # Lets the app tell same-surname teammates apart ("L. James").
+                "firstName": team.roster.first_names.get(pid, ""),
+            }
             for pid, name in sorted(team.roster.by_person_id.items())
         ],
         "assistedSplit": split,

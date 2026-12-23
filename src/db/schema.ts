@@ -78,6 +78,11 @@ export const teamSeasons = pgTable(
 export const players = pgTable('players', {
   personId: integer('person_id').primaryKey(),
   displayName: text('display_name').notNull(),
+  /**
+   * Boxscore first name. Only used to tell same-surname teammates apart on screen
+   * ("L. James" / "B. James"); null for rows loaded before it was carried.
+   */
+  firstName: text('first_name'),
 });
 
 /**

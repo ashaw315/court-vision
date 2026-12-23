@@ -47,3 +47,6 @@ export function scopeQuery({ season, team }: TeamScopeQuery, extra: Record<strin
 export function unitForGrain<T>(remembered: T | null, available: T | undefined): T | null {
   return remembered ?? available ?? null;
 }
+
+/** The id the analysis page gives its data-audit section, so footnotes can deep-link it. */
+export const AUDIT_ANCHOR = 'data-audit';

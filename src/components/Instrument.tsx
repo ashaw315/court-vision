@@ -17,6 +17,7 @@ import {
   openPanel,
 } from '@/lib/panel/state';
 import { useReducedMotion } from '@/lib/motion/useReducedMotion';
+import { useNarrow } from '@/lib/layout/useNarrow';
 import { color, font, type } from '@/lib/design/tokens';
 import {
   toggleSelection,
@@ -87,6 +88,19 @@ export function Instrument({
   if (panelSawSelection !== hasSelection) {
     setPanel(onSelectionChange(panel, panelSawSelection, hasSelection));
     setPanelSawSelection(hasSelection);
+  }
+
+  /**
+   * On a phone the guide would fill the whole first screen and push the network below
+   * the fold, so it starts collapsed there — once, on first sight of a narrow viewport,
+   * so a reader who opens it again is not overruled. Adjusted during render, like the
+   * selection transition above.
+   */
+  const narrow = useNarrow();
+  const [collapsedForNarrow, setCollapsedForNarrow] = useState(false);
+  if (narrow && !collapsedForNarrow) {
+    setCollapsedForNarrow(true);
+    if (panel.open) setPanel(collapsePanel(panel));
   }
 
   const reducedMotion = useReducedMotion();

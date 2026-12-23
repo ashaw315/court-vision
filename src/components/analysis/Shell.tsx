@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { TeamSwitcher } from '@/components/nav/SiteLinks';
 import { color, font } from '@/lib/design/tokens';
 
 export const label = {
@@ -39,10 +40,11 @@ export function Shell({
       }}
     >
       <div style={{ maxWidth: 1180, margin: '0 auto' }}>
-        <nav style={{ ...label, display: 'flex', flexWrap: 'wrap', gap: 18, marginBottom: 28 }} aria-label="Views">
+        <nav style={{ ...label, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 18, marginBottom: 28 }} aria-label="Views">
           <Link href="/" style={{ color: color.rustDeep }}>All teams</Link>
           <Link href={`/${currentSeason}/${teamPath}`} style={{ color: color.rustDeep }}>Creation network</Link>
           <Link href={`/${currentSeason}/${teamPath}/analysis`} style={{ color: color.rustDeep }}>Analysis</Link>
+          <TeamSwitcher season={currentSeason} team={teamPath} view="analysis" />
         </nav>
         <h1 style={{ fontFamily: font.serif, fontSize: 'clamp(34px, 6vw, 58px)', lineHeight: 0.95, margin: 0 }}>
           {title}
@@ -74,9 +76,9 @@ export function Shell({
   );
 }
 
-export function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+export function Section({ title, note, id, children }: { title: string; note?: string; id?: string; children: ReactNode }) {
   return (
-    <section style={{ marginBottom: 48 }}>
+    <section id={id} style={{ marginBottom: 48, scrollMarginTop: 24 }}>
       <h2 style={{ fontFamily: font.serif, fontSize: 24, margin: '0 0 4px' }}>{title}</h2>
       {note && <p style={{ ...label, margin: '0 0 16px', maxWidth: 760, lineHeight: 1.7, textTransform: 'none', letterSpacing: '0.04em', fontSize: 11 }}>{note}</p>}
       {children}

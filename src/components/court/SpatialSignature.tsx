@@ -11,6 +11,7 @@ import {
 } from '@/lib/court/geometry';
 import { buildSpatialReading, type ConnectionShots } from '@/lib/court/connection';
 import type { SeasonScope } from '@/lib/data/scope';
+import { MethodologyNote } from '@/components/nav/SiteLinks';
 import { formatScope, methodologyFootnote } from '@/lib/data/scope';
 import { SHOT_BLOOM_MS, shotBloomDelay } from '@/lib/motion/play';
 import { formatShare } from '@/lib/network/model';
@@ -401,7 +402,7 @@ export function SpatialSignature({
             color: color.muted,
           }}
         >
-          {methodologyFootnote(scope)}
+          <MethodologyNote text={methodologyFootnote(scope)!} />
         </div>
       )}
     </div>

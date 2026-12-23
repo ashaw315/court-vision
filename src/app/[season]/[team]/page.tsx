@@ -48,9 +48,18 @@ export default async function TeamSeasonPage({
     );
   }
 
+  // The network page only reads made baskets (node fills, connections, the court view all
+  // skip misses), so misses stay on the server. That roughly halves the HTML payload. The
+  // assisted split was computed over every shot before this, and GET /api/team still
+  // returns the full list.
+  const pageData: GrainResponse = {
+    ...parsed.data,
+    shots: parsed.data.shots.filter((shot) => shot.made),
+  };
+
   return (
     <CourtVision
-      initialData={parsed.data}
+      initialData={pageData}
       scope={seasonScope}
       season={season.value}
       team={team.abbreviation}

@@ -13,6 +13,11 @@ import { Clock, GameId, PersonId, Period, ShotValue } from './primitives';
 export const Player = z.object({
   personId: PersonId,
   displayName: z.string().min(1),
+  /**
+   * Boxscore first name, when the ETL carried it. Rendering only: it lets two teammates
+   * who share a surname get distinct labels. Never an identity or join key.
+   */
+  firstName: z.string().optional(),
 });
 export type Player = z.infer<typeof Player>;
 
