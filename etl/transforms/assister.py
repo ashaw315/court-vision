@@ -23,23 +23,84 @@ import unicodedata
 _ASSIST_TAG = re.compile(r"\(([A-Za-z][A-Za-z.'\- ]*?)\s+\d+\s+AST\)")
 
 
+# A first-name prefix on a surname: "L. James", "Jal. Williams". The play-by-play uses
+# this form when two teammates share a surname (finding #14). Letters only before the
+# period, then whitespace, so "J.J. Barea" and "Porter Jr." are never read as prefixed.
+_FIRST_NAME_PREFIX = re.compile(r"^([A-Za-z]+)\.\s+(\S.*)$")
+
+# Generational suffixes are not name tokens: "Porter Jr." must never let a bare
+# "Porter" through, or two different players would fuse.
+_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv", "v"})
+
+
 class Roster:
-    """A team's players for one game, for surname → personId resolution.
+    """A team's players for one game, for name → personId resolution.
 
     Resolution is deliberately scoped to ONE team. The fixture contains a real
     cross-team surname collision: "Williams" is on both Phoenix and Brooklyn, and a
     league-wide lookup would happily attribute a Nets assist to a Suns player.
+
+    `first_names` (personId -> boxscore firstName) is optional. With it, the roster also
+    resolves the two other forms the play-by-play uses (finding #14):
+
+      - a first-name prefix, "L. James" or "Jal. Williams", written when teammates share
+        a surname. The prefix must start the player's first name.
+      - a name written in the other order, POR's "Hansen", whose boxscore record keeps
+        that name as the first name or as one token of a two-part family name. Only
+        consulted when no player carries the name as a surname.
+
+    `candidates` can still return more than one player ("J. Williams" with both Jalen
+    and Jaylin on the roster). Callers settle that only with facts about who could have
+    been involved, never by preference.
     """
 
-    def __init__(self, by_person_id: dict[int, str]):
+    def __init__(
+        self,
+        by_person_id: dict[int, str],
+        first_names: dict[int, str] | None = None,
+    ):
         self.by_person_id = dict(by_person_id)
+        self.first_names = {
+            person_id: name or ""
+            for person_id, name in (first_names or {}).items()
+            if person_id in self.by_person_id
+        }
         # surname (normalised) -> list of personIds carrying it
         self._by_surname: dict[str, list[int]] = {}
         for person_id, surname in self.by_person_id.items():
             self._by_surname.setdefault(_normalise(surname), []).append(person_id)
 
-    def candidates(self, surname: str) -> list[int]:
-        return list(self._by_surname.get(_normalise(surname), ()))
+    def candidates(self, name: str) -> list[int]:
+        exact = self._by_surname.get(_normalise(name))
+        if exact:
+            return list(exact)
+
+        prefixed = _FIRST_NAME_PREFIX.match(name.strip())
+        if prefixed:
+            initial = _normalise(prefixed.group(1))
+            same_surname = self._by_surname.get(_normalise(prefixed.group(2)), [])
+            return [
+                person_id
+                for person_id in same_surname
+                if self.first_names.get(person_id)
+                and _normalise(self.first_names[person_id]).startswith(initial)
+            ]
+
+        return self._name_order_matches(name)
+
+    def _name_order_matches(self, name: str) -> list[int]:
+        target = _normalise(name)
+        if not target or not self.first_names:
+            return []
+        matches = []
+        for person_id, surname in self.by_person_id.items():
+            first = _normalise(self.first_names.get(person_id, ""))
+            family_tokens = [
+                token for token in _normalise(surname).split() if token not in _SUFFIXES
+            ]
+            if target == first or (len(family_tokens) > 1 and target in family_tokens):
+                matches.append(person_id)
+        return matches
 
     def __len__(self) -> int:
         return len(self.by_person_id)
@@ -91,8 +152,13 @@ def parse_assist_tag(description: str) -> str | None:
     return match.group(1).strip()
 
 
-def resolve_assister(surname: str, roster: Roster) -> tuple[int | None, str | None]:
-    """Resolve a surname to a personId within one team's roster.
+def resolve_assister(
+    surname: str,
+    roster: Roster,
+    on_court: set[int] | tuple[int, ...] | None = None,
+    shooter_id: int | None = None,
+) -> tuple[int | None, str | None]:
+    """Resolve a name to a personId within one team's roster.
 
     Returns (person_id, warning). Exactly one of the two is non-None:
       - unique match          -> (person_id, None)
@@ -100,8 +166,21 @@ def resolve_assister(surname: str, roster: Roster) -> tuple[int | None, str | No
 
     Ambiguity is never broken by a heuristic. Picking the more prolific passer, or the
     first match, would silently invent an edge attributed to a real, named player.
+
+    The one thing that may settle it is a fact (finding #14): when `on_court` is known,
+    the assister was on the floor and is not the shooter. If exactly one candidate
+    satisfies that, it is the assister.
     """
     candidates = roster.candidates(surname)
+
+    if len(candidates) > 1 and on_court:
+        present = [
+            person_id
+            for person_id in candidates
+            if person_id in on_court and person_id != shooter_id
+        ]
+        if len(present) == 1:
+            return present[0], None
 
     if len(candidates) == 1:
         return candidates[0], None

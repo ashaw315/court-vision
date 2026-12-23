@@ -18,6 +18,7 @@ unsound:
   boxScoreTraditional.{homeTeam,awayTeam}.players[] with
     personId    — identity
     familyName  — the bare surname, the same form play-by-play descriptions use
+    firstName   — needed when the play-by-play prefixes it ("L. James"), see finding #14
     position    — non-empty for exactly the five starters (verified on the fixture:
                   BKN and PHX each yield exactly 5)
 
@@ -78,6 +79,7 @@ def build_rosters_from_boxscore(boxscore: dict[str, Any]) -> dict[int, TeamGameR
         players = team.get("players") or []
 
         by_person_id: dict[int, str] = {}
+        first_names: dict[int, str] = {}
         starters: list[int] = []
 
         for player in players:
@@ -86,6 +88,8 @@ def build_rosters_from_boxscore(boxscore: dict[str, Any]) -> dict[int, TeamGameR
             if not person_id or not surname:
                 continue
             by_person_id[person_id] = surname
+            # Needed to read "L. James"-style prefixes (finding #14).
+            first_names[person_id] = (player.get("firstName") or "").strip()
             # A non-empty position marks a starter; bench players carry "".
             if (player.get("position") or "").strip():
                 starters.append(person_id)
@@ -98,7 +102,7 @@ def build_rosters_from_boxscore(boxscore: dict[str, Any]) -> dict[int, TeamGameR
 
         rosters[team_id] = TeamGameRoster(
             team_id=team_id,
-            roster=Roster(by_person_id),
+            roster=Roster(by_person_id, first_names),
             starters=tuple(sorted(starters)),
         )
 
